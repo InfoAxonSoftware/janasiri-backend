@@ -117,3 +117,13 @@ public class CreateCategoryRequest
     public int SortOrder { get; set; }
 }
 
+
+public class PublicProductSearchDto
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string SKU { get; set; } = string.Empty;
+    public string? UOM { get; set; }
+    public string? TaxCode { get; set; }
+    public decimal? AllIncPrice { get; set; }
+}

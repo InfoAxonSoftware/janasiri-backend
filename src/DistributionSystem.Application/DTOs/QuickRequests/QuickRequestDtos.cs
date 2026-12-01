@@ -29,6 +29,9 @@ public class QuickRequestDto
     public Guid? AssignmentVersion { get; set; }
     public string? CreatedBy { get; set; }
 
+    // Structured guest catalogue items. Non-guest quick requests return an empty list.
+    public List<GuestQuickOrderItemDto> Items { get; set; } = [];
+
     // Existing image URLs kept for backward compatibility
     public List<string> ImageUrls { get; set; } = [];
 
@@ -120,11 +123,23 @@ public class GuestQuickOrderTrackingDto
     public List<GuestQuickOrderItemDto> Items { get; set; } = [];
     public List<GuestQuickOrderTrackingAttachmentDto> Attachments { get; set; } = [];
 }
+
 public class GuestQuickOrderItemDto
 {
     public string Description { get; set; } = string.Empty;
+    public string? ItemCode { get; set; }
+    public string? UOM { get; set; }
+    public string? TaxCode { get; set; }
+    public decimal? AllIncPrice { get; set; }
+    public decimal? TotalPrice { get; set; }
     public string? Size { get; set; }
     public string? Brand { get; set; }
+    public int Quantity { get; set; }
+}
+
+public class GuestQuickOrderItemRequestDto
+{
+    public Guid ProductId { get; set; }
     public int Quantity { get; set; }
 }
 
@@ -133,5 +148,5 @@ public class CreateGuestQuickOrderDto
     public string BusinessName { get; set; } = string.Empty;
     public string ContactPerson { get; set; } = string.Empty;
     public string PhoneNumber { get; set; } = string.Empty;
-    public List<GuestQuickOrderItemDto> Items { get; set; } = [];
+    public List<GuestQuickOrderItemRequestDto> Items { get; set; } = [];
 }

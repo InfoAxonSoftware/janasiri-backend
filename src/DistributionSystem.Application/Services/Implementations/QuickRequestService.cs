@@ -205,6 +205,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .FirstOrDefaultAsync(
                 r => r.Id == requestId,
                 ct);
@@ -231,6 +232,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .Where(r =>
                 (r.RepId == rep.Id || r.AdditionalReps.Any(a => a.RepId == rep.Id)) &&
                 !r.IsDeletedByAdmin && !r.IsPurgedByAdmin &&
@@ -272,6 +274,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .FirstOrDefaultAsync(
                 r => r.Id == requestId && (r.RepId == rep.Id || r.AdditionalReps.Any(a => a.RepId == rep.Id)) &&
                     !r.IsDeletedByAdmin && !r.IsPurgedByAdmin &&
@@ -326,7 +329,18 @@ public class QuickRequestService : IQuickRequestService
             ContactNumberMasked = MaskGuestPhone(contactNumber),
             Status = request.Status.ToString(),
             CreatedAt = AsUtc(request.CreatedAt),
-            Items = ParseGuestOrderItems(request.Details),
+            Items = request.GuestItems.Count > 0
+                ? request.GuestItems.OrderBy(item => item.LineNumber).Select(item => new GuestQuickOrderItemDto
+                {
+                    Description = item.ItemDescription,
+                    ItemCode = item.ItemCode,
+                    UOM = item.UOM,
+                    TaxCode = item.TaxCode,
+                    AllIncPrice = item.AllIncPrice,
+                    TotalPrice = item.AllIncPrice.HasValue ? item.AllIncPrice.Value * item.Quantity : null,
+                    Quantity = item.Quantity,
+                }).ToList()
+                : ParseGuestOrderItems(request.Details),
             Attachments = attachments,
         };
     }
@@ -355,6 +369,7 @@ public class QuickRequestService : IQuickRequestService
         var request = await _uow.Repository<QuickRequest>().Query()
             .Include(r => r.Images)
             .Include(r => r.Attachments)
+            .Include(r => r.GuestItems)
             .FirstOrDefaultAsync(r =>
                 r.RequestNumber == normalizedRequestNumber &&
                 r.Type == QuickRequestType.Order &&
@@ -463,21 +478,26 @@ public class QuickRequestService : IQuickRequestService
             phoneNumber.Any(c => !(char.IsDigit(c) || c is '+' or '-' or '(' or ')' or ' ')))
             throw new BusinessException("Enter a valid contact number.", "GUEST_ORDER_PHONE_INVALID");
 
-        if (dto.Items == null || dto.Items.Count < 1)
-            throw new BusinessException("Add at least one order item.", "GUEST_ORDER_ITEMS_INVALID");
-
-        foreach (var item in dto.Items)
-        {
-            item.Description = Clean(item.Description);
-            item.Size = Clean(item.Size);
-            item.Brand = Clean(item.Brand);
-
-            if (item.Description.Length is < 1 or > 200 || item.Quantity is < 1 or > 999999 ||
-                item.Size?.Length > 80 || item.Brand?.Length > 100)
-                throw new BusinessException("Check the description, size, brand and quantity for each item.", "GUEST_ORDER_ITEM_INVALID");
-        }
-
+        var orderItems = dto.Items ?? [];
         attachments ??= [];
+        // Ignore zero-byte form placeholders; attachment-only submissions need a real PDF/photo.
+        attachments = attachments.Where(file => file != null && file.Length > 0).ToList();
+
+        if (orderItems.Count == 0 && attachments.Count == 0)
+            throw new BusinessException("Select at least one product or attach a purchase order PDF/photo before submitting.", "GUEST_ORDER_CONTENT_REQUIRED");
+
+        if (orderItems.Any(item => item.ProductId == Guid.Empty || item.Quantity is < 1 or > 999999))
+            throw new BusinessException("Select a valid product and enter a quantity between 1 and 999999 for each item.", "GUEST_ORDER_ITEM_INVALID");
+
+        var productIds = orderItems.Select(item => item.ProductId).Distinct().ToList();
+        var selectedProducts = productIds.Count == 0
+            ? new List<Product>()
+            : await _uow.Repository<Product>().Query()
+                .Where(product => productIds.Contains(product.Id))
+                .ToListAsync(ct);
+        if (selectedProducts.Count != productIds.Count)
+            throw new BusinessException("One or more selected products are no longer available. Please search and select them again.", "GUEST_ORDER_PRODUCT_INVALID");
+        var productById = selectedProducts.ToDictionary(product => product.Id);
         if (attachments.Count > 16)
             throw new BusinessException("You can attach up to 16 files.", "GUEST_ORDER_TOO_MANY_FILES");
 
@@ -493,17 +513,38 @@ public class QuickRequestService : IQuickRequestService
             $"Contact person: {contactPerson}",
             $"Contact number: {phoneNumber}",
             "Submitted via: Guest Order Form",
-            string.Empty,
-            "ORDER ITEMS",
         };
-
-        for (var index = 0; index < dto.Items.Count; index++)
+        if (orderItems.Count > 0)
         {
-            var item = dto.Items[index];
-            detailLines.Add(
-                $"{index + 1}. {item.Description} | Size: {(string.IsNullOrWhiteSpace(item.Size) ? "Not specified" : item.Size)} | Brand: {(string.IsNullOrWhiteSpace(item.Brand) ? "Not specified" : item.Brand)} | Quantity: {item.Quantity}");
+            detailLines.Add(string.Empty);
+            detailLines.Add("ORDER ITEMS");
+        }
+        else
+        {
+            detailLines.Add("No catalogue items supplied; see attached purchase order/photo.");
         }
 
+        var guestItems = new List<GuestQuickRequestItem>();
+        for (var index = 0; index < orderItems.Count; index++)
+        {
+            var submitted = orderItems[index];
+            var product = productById[submitted.ProductId];
+            var item = new GuestQuickRequestItem
+            {
+                Id = Guid.NewGuid(),
+                ProductId = product.Id,
+                ItemDescription = product.Name,
+                ItemCode = product.SKU,
+                UOM = product.UOM,
+                TaxCode = product.TaxCode,
+                AllIncPrice = product.TotalAmount,
+                Quantity = submitted.Quantity,
+                LineNumber = index + 1,
+            };
+            guestItems.Add(item);
+            var totalPrice = item.AllIncPrice.HasValue ? item.AllIncPrice.Value * item.Quantity : (decimal?)null;
+            detailLines.Add($"{index + 1}. {item.ItemDescription} | Item Code: {item.ItemCode} | UOM: {item.UOM ?? "Not specified"} | Tax: {item.TaxCode ?? "—"} | All Inc Price: {item.AllIncPrice?.ToString("0.00") ?? "—"} | Quantity: {item.Quantity} | Total Price: {totalPrice?.ToString("0.00") ?? "—"}");
+        }
         var request = new QuickRequest
         {
             Id = Guid.NewGuid(),
@@ -513,6 +554,7 @@ public class QuickRequestService : IQuickRequestService
             Details = string.Join(Environment.NewLine, detailLines),
             RepId = null,
             CreatedBy = "Quick Order Portal",
+            GuestItems = guestItems,
         };
 
         foreach (var file in attachments.Where(file => file.Length > 0))
@@ -623,6 +665,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .FirstOrDefaultAsync(
                 r => r.Id == requestId,
                 ct);
@@ -659,7 +702,9 @@ public class QuickRequestService : IQuickRequestService
     private async Task<QuickRequest> GetAssignableGuestOrderAsync(Guid id, Guid actorId, bool isAdmin, CancellationToken ct, bool allowOtherTypes = false)
     {
         var request = await _uow.Repository<QuickRequest>().Query()
-            .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep).Include(r => r.Images).Include(r => r.Attachments)
+            .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems).Include(r => r.Images).Include(r => r.Attachments)
+            .Include(r => r.GuestItems)
             .FirstOrDefaultAsync(r => r.Id == id && (isAdmin && allowOtherTypes || r.Type == QuickRequestType.Order && r.CreatedBy == "Quick Order Portal") && !r.IsDeletedByAdmin && !r.IsPurgedByAdmin, ct)
             ?? throw new NotFoundException("Guest order", id);
         if (!isAdmin)
@@ -831,6 +876,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .Where(r =>
                 !r.IsDeletedByAdmin &&
                 !r.IsPurgedByAdmin)
@@ -874,6 +920,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .FirstOrDefaultAsync(
                 r => r.Id == requestId && !r.IsPurgedByAdmin &&
                     (!r.IsDeletedByAdmin || includeAdminTrash),
@@ -916,6 +963,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .FirstOrDefaultAsync(
                 r =>
                     r.Id == requestId &&
@@ -944,6 +992,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .FirstOrDefaultAsync(
                 r => r.Id == requestId && !r.IsDeletedByAdmin && !r.IsPurgedByAdmin,
                 ct)
@@ -1013,6 +1062,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .Where(r =>
                 r.IsDeletedByAdmin &&
                 !r.IsPurgedByAdmin);
@@ -1128,6 +1178,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .Where(r =>
                 (r.RepId == rep.Id || r.AdditionalReps.Any(a => a.RepId == rep.Id)) &&
                 !r.IsDeletedByAdmin && !r.IsPurgedByAdmin &&
@@ -1250,6 +1301,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .Where(r =>
                 (r.RepId.HasValue && repIds.Contains(r.RepId.Value) || r.AdditionalReps.Any(a => repIds.Contains(a.RepId)) || !r.RepId.HasValue && r.CreatedBy == "Quick Order Portal") &&
                 !r.IsDeletedByAdmin && !r.IsPurgedByAdmin &&
@@ -1309,6 +1361,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .FirstOrDefaultAsync(
                 r =>
                     r.Id == requestId &&
@@ -1380,6 +1433,7 @@ public class QuickRequestService : IQuickRequestService
             .Include(r => r.Images)
             .Include(r => r.Attachments)
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
+            .Include(r => r.GuestItems)
             .Where(r =>
                 (r.RepId.HasValue && repIds.Contains(r.RepId.Value) || r.AdditionalReps.Any(a => repIds.Contains(a.RepId)) || !r.RepId.HasValue && r.CreatedBy == "Quick Order Portal") &&
                 !r.IsDeletedByAdmin && !r.IsPurgedByAdmin &&
@@ -1598,6 +1652,16 @@ public class QuickRequestService : IQuickRequestService
         AssignedReps = MapAssignedReps(r),
         AssignmentVersion = r.AssignmentVersion,
         CreatedBy = r.CreatedBy,
+        Items = r.GuestItems.OrderBy(item => item.LineNumber).Select(item => new GuestQuickOrderItemDto
+        {
+            Description = item.ItemDescription,
+            ItemCode = item.ItemCode,
+            UOM = item.UOM,
+            TaxCode = item.TaxCode,
+            AllIncPrice = item.AllIncPrice,
+            TotalPrice = item.AllIncPrice.HasValue ? item.AllIncPrice.Value * item.Quantity : null,
+            Quantity = item.Quantity,
+        }).ToList(),
 
         // Backward-compatible image URLs.
         // Existing legacy images + newly uploaded image attachments.
