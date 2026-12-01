@@ -121,6 +121,34 @@ public class ProductController : ControllerBase
         return Ok(ApiResponse<PagedResult<ProductDto>>.SuccessResponse(result));
     }
 
+    /// <summary>Search the public product catalogue for guest order item selection.</summary>
+    [HttpGet("public/products/search")]
+    [AllowAnonymous]
+    public async Task<IActionResult> SearchPublicProducts([FromQuery] string? q = null, [FromQuery] int pageSize = 10, CancellationToken ct = default)
+    {
+        var term = (q ?? string.Empty).Trim();
+        // Empty queries return the first catalogue entries; one-character queries are also valid.
+
+        pageSize = Math.Clamp(pageSize, 1, 20);
+        var filter = new Application.DTOs.Product.ProductFilterRequest
+        {
+            Search = term,
+            SortBy = "name",
+            SortDir = "asc"
+        };
+        var result = await _productService.GetAllAsync(1, pageSize, filter, ct);
+        var products = result.Items.Select(product => new PublicProductSearchDto
+        {
+            Id = product.Id,
+            Name = product.Name,
+            SKU = product.SKU,
+            UOM = product.UOM,
+            TaxCode = product.TaxCode,
+            AllIncPrice = product.TotalAmount
+        }).ToList();
+
+        return Ok(ApiResponse<List<PublicProductSearchDto>>.SuccessResponse(products));
+    }
     /// <summary>Get product by ID</summary>
     [HttpGet("admin/products/{id}")]
     [HttpGet("customer/products/{id}")]

@@ -38,4 +38,5 @@ public class QuickRequest
 
     public ICollection<QuickRequestImage> Images { get; set; } = [];
     public ICollection<QuickRequestAttachment> Attachments { get; set; } = [];
+    public ICollection<GuestQuickRequestItem> GuestItems { get; set; } = [];
 }

@@ -54,6 +54,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<QuickRequest> QuickRequests => Set<QuickRequest>();
     public DbSet<QuickRequestImage> QuickRequestImages => Set<QuickRequestImage>();
     public DbSet<QuickRequestAttachment> QuickRequestAttachments => Set<QuickRequestAttachment>();
+    public DbSet<GuestQuickRequestItem> GuestQuickRequestItems => Set<GuestQuickRequestItem>();
     public DbSet<RepPayment> RepPayments => Set<RepPayment>();
     public DbSet<UserRecordTrash> UserRecordTrashes => Set<UserRecordTrash>();
 
@@ -73,6 +74,12 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<QuickRequest>().Property(x => x.IsPurgedByAdmin).IsConcurrencyToken();
         modelBuilder.Entity<QuickRequest>().Property(x => x.RepId).IsConcurrencyToken();
         modelBuilder.Entity<QuickRequest>().Property(x => x.AssignmentVersion).IsConcurrencyToken();
+        modelBuilder.Entity<GuestQuickRequestItem>()
+            .HasOne(x => x.QuickRequest).WithMany(x => x.GuestItems)
+            .HasForeignKey(x => x.QuickRequestId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<GuestQuickRequestItem>()
+            .HasOne(x => x.Product).WithMany()
+            .HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.SetNull);
         modelBuilder.Entity<Quotation>().Property(x => x.IsDeleted).IsConcurrencyToken();
         modelBuilder.Entity<Quotation>().Property(x => x.IsPurgedByAdmin).IsConcurrencyToken();
         modelBuilder.Entity<Quotation>().Property(x => x.RepId).IsConcurrencyToken();
