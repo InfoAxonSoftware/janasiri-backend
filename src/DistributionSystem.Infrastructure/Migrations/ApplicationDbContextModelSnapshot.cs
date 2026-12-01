@@ -706,6 +706,50 @@ namespace DistributionSystem.Infrastructure.Migrations
                     b.ToTable("GuestOrderAdditionalReps", (string)null);
                 });
 
+            modelBuilder.Entity("DistributionSystem.Domain.Entities.GuestQuickRequestItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("AllIncPrice")
+                        .HasColumnType("numeric");
+
+                    b.Property<string>("ItemCode")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ItemDescription")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("LineNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("QuickRequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TaxCode")
+                        .HasColumnType("text");
+
+                    b.Property<string>("UOM")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("QuickRequestId");
+
+                    b.ToTable("GuestQuickRequestItems");
+                });
+
             modelBuilder.Entity("DistributionSystem.Domain.Entities.Notification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3047,6 +3091,24 @@ namespace DistributionSystem.Infrastructure.Migrations
                     b.Navigation("Rep");
                 });
 
+            modelBuilder.Entity("DistributionSystem.Domain.Entities.GuestQuickRequestItem", b =>
+                {
+                    b.HasOne("DistributionSystem.Domain.Entities.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("DistributionSystem.Domain.Entities.QuickRequest", "QuickRequest")
+                        .WithMany("GuestItems")
+                        .HasForeignKey("QuickRequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+
+                    b.Navigation("QuickRequest");
+                });
+
             modelBuilder.Entity("DistributionSystem.Domain.Entities.Notification", b =>
                 {
                     b.HasOne("DistributionSystem.Domain.Entities.User", "User")
@@ -3656,6 +3718,8 @@ namespace DistributionSystem.Infrastructure.Migrations
                     b.Navigation("AdditionalReps");
 
                     b.Navigation("Attachments");
+
+                    b.Navigation("GuestItems");
 
                     b.Navigation("Images");
                 });

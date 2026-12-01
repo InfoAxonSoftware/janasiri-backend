@@ -205,6 +205,7 @@ public partial class OrderService
             .Include(r => r.AdditionalReps).ThenInclude(a => a.Rep).Include(r => r.Rep)
             .Include(r => r.Images)
             .Include(r => r.Attachments)
+            .Include(r => r.GuestItems)
             .Where(r => quickIds.Contains(r.Id))
             .ToDictionaryAsync(r => r.Id, ct);
 
@@ -285,6 +286,16 @@ public partial class OrderService
             AssignedReps = QuickRequestService.MapAssignedReps(request),
             AssignmentVersion = request.AssignmentVersion,
             CreatedBy = request.CreatedBy,
+            Items = request.GuestItems.OrderBy(item => item.LineNumber).Select(item => new GuestQuickOrderItemDto
+            {
+                Description = item.ItemDescription,
+                ItemCode = item.ItemCode,
+                UOM = item.UOM,
+                TaxCode = item.TaxCode,
+                AllIncPrice = item.AllIncPrice,
+                TotalPrice = item.AllIncPrice.HasValue ? item.AllIncPrice.Value * item.Quantity : null,
+                Quantity = item.Quantity,
+            }).ToList(),
             ImageUrls = allAttachments
                 .Where(a => !string.Equals(a.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase))
                 .Select(a => a.Url)

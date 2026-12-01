@@ -91,23 +91,20 @@ public class QuickRequestController : ControllerBase
         if (!string.IsNullOrWhiteSpace(form.Website))
             return Accepted(new { message = "Request received." });
 
-        if (string.IsNullOrWhiteSpace(form.ItemsJson))
-            return BadRequest(ApiResponse<string>.ErrorResponse("Please add at least one order item."));
-
-        List<GuestQuickOrderItemDto>? items;
+        List<GuestQuickOrderItemRequestDto> items;
         try
         {
-            items = JsonSerializer.Deserialize<List<GuestQuickOrderItemDto>>(
-                form.ItemsJson,
-                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            // A guest may submit a purchase order/photo attachment without catalogue rows.
+            items = string.IsNullOrWhiteSpace(form.ItemsJson)
+                ? []
+                : JsonSerializer.Deserialize<List<GuestQuickOrderItemRequestDto>>(
+                    form.ItemsJson,
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
         }
         catch (JsonException)
         {
             return BadRequest(ApiResponse<string>.ErrorResponse("The order item details could not be read."));
         }
-
-        if (items == null)
-            return BadRequest(ApiResponse<string>.ErrorResponse("Please add at least one order item."));
 
         var result = await _service.CreateGuestAsync(
             new CreateGuestQuickOrderDto
