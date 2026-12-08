@@ -23,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\DistributionSystem.API\DistributionSystem.API.csproj" />
     <ProjectReference Include="..\..\src\DistributionSystem.Application\DistributionSystem.Application.csproj" />
     <ProjectReference Include="..\..\src\DistributionSystem.Domain\DistributionSystem.Domain.csproj" />
     <ProjectReference Include="..\..\src\DistributionSystem.Infrastructure\DistributionSystem.Infrastructure.csproj" />
