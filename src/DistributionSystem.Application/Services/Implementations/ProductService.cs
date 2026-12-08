@@ -76,7 +76,10 @@ public class ProductService : IProductService
                 query = filter.SortDir?.ToLowerInvariant() == "desc" ? query.OrderByDescending(p => p.CreatedAt) : query.OrderBy(p => p.CreatedAt);
                 break;
             default:
-                query = filter.SortDir?.ToLowerInvariant() == "desc" ? query.OrderByDescending(p => p.Name) : query.OrderBy(p => p.Name);
+                // Add stable tie-breakers so records with the same name do not move between pages.
+                query = filter.SortDir?.ToLowerInvariant() == "desc"
+                    ? query.OrderByDescending(p => p.Name).ThenBy(p => p.SKU).ThenBy(p => p.Id)
+                    : query.OrderBy(p => p.Name).ThenBy(p => p.SKU).ThenBy(p => p.Id);
                 break;
         }
 
