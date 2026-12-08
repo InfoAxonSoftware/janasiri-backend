@@ -124,19 +124,26 @@ public class ProductController : ControllerBase
     /// <summary>Search the public product catalogue for guest order item selection.</summary>
     [HttpGet("public/products/search")]
     [AllowAnonymous]
-    public async Task<IActionResult> SearchPublicProducts([FromQuery] string? q = null, [FromQuery] int pageSize = 10, CancellationToken ct = default)
+    public async Task<IActionResult> SearchPublicProducts(
+        [FromQuery] string? q = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken ct = default)
     {
         var term = (q ?? string.Empty).Trim();
         // Empty queries return the first catalogue entries; one-character queries are also valid.
-
+        // Keep the public page size small so the guest-order dropdown can progressively load results.
+        page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 20);
+
         var filter = new Application.DTOs.Product.ProductFilterRequest
         {
             Search = term,
             SortBy = "name",
             SortDir = "asc"
         };
-        var result = await _productService.GetAllAsync(1, pageSize, filter, ct);
+
+        var result = await _productService.GetAllAsync(page, pageSize, filter, ct);
         var products = result.Items.Select(product => new PublicProductSearchDto
         {
             Id = product.Id,
@@ -147,7 +154,15 @@ public class ProductController : ControllerBase
             AllIncPrice = product.TotalAmount
         }).ToList();
 
-        return Ok(ApiResponse<List<PublicProductSearchDto>>.SuccessResponse(products));
+        var pagedProducts = new PagedResult<PublicProductSearchDto>
+        {
+            Items = products,
+            TotalCount = result.TotalCount,
+            Page = result.Page,
+            PageSize = result.PageSize
+        };
+
+        return Ok(ApiResponse<PagedResult<PublicProductSearchDto>>.SuccessResponse(pagedProducts));
     }
     /// <summary>Get product by ID</summary>
     [HttpGet("admin/products/{id}")]
